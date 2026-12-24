@@ -1,0 +1,4 @@
+open @DIR@/a.png
+wait 20
+sleep 500
+shot @OUT@/picture.png

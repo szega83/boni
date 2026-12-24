@@ -1,0 +1,6 @@
+open @DIR@/a.png
+wait 15
+key F1
+wait 20
+sleep 500
+shot @OUT@/dlg_help.png

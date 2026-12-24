@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Boni
+GenericName=Image Viewer
+Comment=View, browse and edit pictures
+Exec=boni %F
+Icon=boni
+Terminal=false
+Categories=Graphics;Viewer;
+MimeType=image/jpeg;image/png;image/gif;image/bmp;image/tiff;image/webp;image/x-icon;image/x-tga;
+StartupWMClass=boni

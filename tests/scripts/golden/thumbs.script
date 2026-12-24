@@ -1,0 +1,8 @@
+open @DIR@/a.png
+wait 10
+key t
+wait 40
+idle 400
+wait 5
+sleep 500
+shot @OUT@/thumbs.png

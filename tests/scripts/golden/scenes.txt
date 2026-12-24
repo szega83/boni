@@ -1,0 +1,44 @@
+batch batch 572f36f241404cb8
+de_menu de_menu 4ac6138360cb6427
+dlg_about dlg_about 6a217c6ad9681150
+dlg_autocrop dlg_autocrop 51c171f62d595a2e
+dlg_canvas dlg_canvas c8cec109385d9cd8
+dlg_colorcorr dlg_colorcorr 30ea845f2849ba37
+dlg_customsel dlg_customsel 3e46cba4b7ae0a28
+dlg_frame dlg_frame 5ae47c5a119e0300
+dlg_help dlg_help 5a2e425737b48c9d
+dlg_histogram dlg_histogram adff47952f3be899
+dlg_info dlg_info 0c06944cfd1ba37d
+dlg_newimage dlg_newimage b77737a938be1caa
+dlg_properties dlg_properties f57da855d0a342f7
+dlg_rename dlg_rename a0682d64b6466fcf
+dlg_resize dlg_resize 861c9310f7019ba7
+dlg_rotate dlg_rotate aa50635b3aa49ec4
+dlg_shortcuts dlg_shortcuts 924d1e0f279db6bd
+dlg_text dlg_text 4ce8eaa727062f61
+effects_bar effects_open 557fa65ff19cf65c
+effects_bar effects_sharpen 557fa65ff19cf65c
+effects_bar effects_blur 557fa65ff19cf65c
+effects_bar effects_ok a100b5e984cff42c
+effects_bar state STATE picture="a.png" size=640x420 page 1/1 changed=true dialog=none message="" status="" folder=1/2 fullscreen=false zoom=100.0 pan=0.0,0.0 view=1000.0x566.0 selection=none window=1000x700 points, 1 pixels per point
+empty empty 23d89b972ae5c959
+fullscreen fullscreen 9a9ef43642fe6152
+fullscreen state STATE picture="a.png" size=640x420 page 1/1 changed=false dialog=none message="" status="" folder=1/2 fullscreen=false zoom=100.0 pan=0.0,0.0 view=1000.0x566.0 selection=none window=1000x700 points, 1 pixels per point
+menu_edit menu_edit ae2348b2da46b277
+menu_effects menu_effects 6095fccc54acc592
+menu_file menu_file bdc758508cbafd7a
+menu_help menu_help f656b436674332d2
+menu_image menu_image 4ac6138360cb6427
+menu_options menu_options 42d1d7007adb28b7
+menu_view menu_view ee80e89548a1ea0b
+paint paint f242bc55bc418c7c
+picture picture 7f614694d9827b6e
+search search a7439aebe6c9b0fe
+thumbs thumbs 3c5abd3bcd4431cf
+unsaved prompt c0ef1c2afc898f7b
+unsaved state STATE picture="a.png" size=640x420 page 1/1 changed=true dialog=none message="" status="" folder=1/2 fullscreen=false zoom=100.0 pan=0.0,0.0 view=1000.0x566.0 selection=none window=1000x700 points, 1 pixels per point
+zoom_selection zoom f95f69bb37a33398
+zoom_selection selection 2770b327c4e18ece
+zoom_selection crop 10627f26302b39be
+zoom_selection rotated 70906624939ef8cd
+zoom_selection state STATE picture="a.png" size=300x150 page 1/1 changed=true dialog=none message="" status="" folder=1/2 fullscreen=false zoom=100.0 pan=0.0,0.0 view=1000.0x566.0 selection=none window=1000x700 points, 1 pixels per point

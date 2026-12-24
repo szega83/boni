@@ -1,0 +1,6 @@
+open @DIR@/a.png
+wait 15
+key shift+c
+wait 20
+sleep 500
+shot @OUT@/dlg_customsel.png

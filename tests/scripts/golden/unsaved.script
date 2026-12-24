@@ -1,0 +1,11 @@
+open @DIR@/a.png
+key h
+wait 5
+key Space
+wait 10
+sleep 500
+shot @OUT@/prompt.png
+key Escape
+wait 10
+state
+quit

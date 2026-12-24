@@ -1,0 +1,7 @@
+# args: --lang de
+open @DIR@/a.png
+wait 10
+click 94.4 45.6
+wait 8
+sleep 500
+shot @OUT@/de_menu.png

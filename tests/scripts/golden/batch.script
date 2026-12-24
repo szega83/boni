@@ -1,0 +1,5 @@
+open @DIR@/a.png
+key b
+wait 40
+sleep 500
+shot @OUT@/batch.png

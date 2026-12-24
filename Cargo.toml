@@ -1,0 +1,46 @@
+[package]
+name = "boni"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MIT"
+description = "A desktop image viewer, editor, and batch converter"
+repository = "https://github.com/szega83/boni"
+
+[dependencies]
+eframe = { version = "0.38.0", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "system_fonts", "wayland", "x11", "glow"] }
+image = "0.25.10"
+tiff = { version = "0.11", default-features = false }
+rfd = "0.18.0"
+trash = "5.4.0"
+chrono = "0.4"
+ab_glyph = "0.2"
+epaint_default_fonts = "0.38"
+arboard = { version = "3", features = ["wayland-data-control"] }
+resvg = { version = "0.51", default-features = false, features = ["svgz", "text", "system-fonts", "raster-images"] }
+
+[build-dependencies]
+png = "0.18"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+winreg = "0.55"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+winit = "0.30"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+winit = "0.30"
+
+# Optimised builds even for plain `cargo build`: image decoding is very slow unoptimised,
+# and debug symbols made the program ~550 MB.
+[profile.dev]
+opt-level = 3
+debug = false
+strip = true
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "abort"

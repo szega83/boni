@@ -1,0 +1,6 @@
+open @DIR@/a.png
+wait 15
+key F2
+wait 20
+sleep 500
+shot @OUT@/dlg_rename.png

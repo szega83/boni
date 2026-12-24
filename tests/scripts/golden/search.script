@@ -1,0 +1,5 @@
+open @DIR@/a.png
+key ctrl+f
+wait 40
+sleep 500
+shot @OUT@/search.png

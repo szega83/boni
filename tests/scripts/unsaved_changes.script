@@ -1,0 +1,13 @@
+# Opens a picture, changes it (H flips it), and goes to the next one: the question must come first, Esc must cancel it.
+open @DIR@/a.png
+state
+key h
+wait 5
+state
+key Space
+wait 10
+state
+key Escape
+wait 10
+state
+quit

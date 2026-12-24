@@ -1,0 +1,9 @@
+open @DIR@/a.png
+wait 10
+key Enter
+wait 30
+sleep 500
+shot @OUT@/fullscreen.png
+key Enter
+wait 20
+state

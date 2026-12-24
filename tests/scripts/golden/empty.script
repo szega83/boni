@@ -1,0 +1,3 @@
+wait 20
+sleep 500
+shot @OUT@/empty.png

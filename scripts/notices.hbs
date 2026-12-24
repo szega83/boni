@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Boni third-party notices</title>
+<h1>Boni third-party notices</h1>
+<p>Licenses for libraries and fonts distributed with Boni on Linux, Windows, and macOS. See <a href="FONT-NOTICES.txt">the embedded font notices</a> and <a href="RUST-NOTICES.html">the Rust standard library notices</a> in the downloads.</p>
+<style>
+  body { max-width: 90ch; margin: 2rem auto; padding: 0 1rem; font: 1rem system-ui, sans-serif; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+</style>
+{{#each licenses}}
+<section>
+  <h2>{{name}} ({{id}})</h2>
+  <ul>
+    {{#each used_by}}
+    <li><a href="https://crates.io/crates/{{crate.name}}/{{crate.version}}">{{crate.name}} {{crate.version}}</a></li>
+    {{/each}}
+  </ul>
+  <pre>{{text}}</pre>
+</section>
+{{/each}}
+</html>

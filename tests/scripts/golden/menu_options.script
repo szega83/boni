@@ -1,0 +1,6 @@
+open @DIR@/a.png
+wait 20
+click 200 45.6
+wait 8
+sleep 500
+shot @OUT@/menu_options.png

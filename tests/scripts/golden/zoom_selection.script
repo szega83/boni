@@ -1,0 +1,27 @@
+open @DIR@/a.png
+wait 10
+key plus
+wait 3
+key plus
+wait 10
+sleep 500
+shot @OUT@/zoom.png
+key ctrl+h
+wait 10
+drag 200 250 500 400
+wait 10
+sleep 500
+shot @OUT@/selection.png
+key ctrl+y
+wait 10
+state
+sleep 500
+shot @OUT@/crop.png
+key ctrl+z
+wait 5
+key h
+wait 5
+key l
+wait 10
+sleep 500
+shot @OUT@/rotated.png

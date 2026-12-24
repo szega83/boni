@@ -1,0 +1,18 @@
+open @DIR@/a.png
+key ctrl+e
+wait 20
+sleep 500
+shot @OUT@/effects_open.png
+click 41.6 377.6
+wait 20
+sleep 500
+shot @OUT@/effects_sharpen.png
+click 41.6 181.6
+wait 20
+sleep 500
+shot @OUT@/effects_blur.png
+click 128 121.6
+wait 10
+state
+sleep 500
+shot @OUT@/effects_ok.png

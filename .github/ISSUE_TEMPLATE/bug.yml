@@ -1,0 +1,30 @@
+name: Bug report
+description: Report a problem with Boni.
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Boni version
+      placeholder: 0.2.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system, version, and architecture
+      placeholder: Ubuntu 22.04 x64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the image format or relevant settings if they affect the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened and what did you expect?
+    validations:
+      required: true
