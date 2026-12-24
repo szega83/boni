@@ -81,6 +81,7 @@ fn run_scene_texts(
     let (mut shots, mut states, mut texts) = (vec![], vec![], vec![]);
     let mut want_shot: Option<String> = None;
     'frames: for frame in 0..4000u32 {
+        let batch_was_uninitialized = app.batch.is_none();
         let mut raw = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
@@ -112,6 +113,9 @@ fn run_scene_texts(
             }
         }
         let mut out = ctx.run_ui(raw, |ui| app.frame(ui));
+        if batch_was_uninitialized && let Some(batch) = app.batch.as_mut() {
+            batch.set_scene_thread_count();
+        }
         out.textures_delta.clear(); // (nothing paints here; egui panics if a texture change is dropped unapplied)
         if let Some(name) = want_shot.take() {
             let mut h = std::collections::hash_map::DefaultHasher::new();

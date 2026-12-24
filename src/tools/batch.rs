@@ -197,6 +197,12 @@ impl Batch {
         b
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_scene_thread_count(&mut self) {
+        // The batch dialog displays this value even when multithreading is off.
+        self.threads = 2;
+    }
+
     fn refresh_entries(&mut self) {
         let mut dirs = vec![];
         let mut files = vec![];

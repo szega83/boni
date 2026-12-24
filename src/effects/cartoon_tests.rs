@@ -190,7 +190,7 @@ fn digital_paint_result_is_pinned() {
 /// Digital Paint never touches the outline code: its source (and the shared colour layer's) does not mention it.
 #[test]
 fn digital_paint_does_not_use_the_outline_branch() {
-    let src = include_str!("cartoon.rs");
+    let src = include_str!("cartoon.rs").replace("\r\n", "\n");
     let body = |name: &str| -> String {
         let i = src.find(name).unwrap_or_else(|| panic!("{name} not found"));
         let rest = &src[i..];
