@@ -37,7 +37,13 @@ impl App {
                 };
                 let version = self.next_version();
                 let pasted_name = self.next_paste_name();
-                self.doc = Some(Doc::unsaved(clip, bpp, "Clipboard", pasted_name, version));
+                self.replace_document(Some(Doc::unsaved(
+                    clip,
+                    bpp,
+                    "Clipboard",
+                    pasted_name,
+                    version,
+                )));
                 self.sel = None;
                 self.pan = egui::Vec2::ZERO;
                 self.manual_zoom = None;

@@ -223,6 +223,7 @@ mod noise;
 mod oklab;
 mod outline_strokes;
 mod outlines;
+pub(crate) mod par;
 mod scatter;
 mod smoothing;
 mod stylize;

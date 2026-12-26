@@ -15,6 +15,7 @@ pub fn oil_paint(img: &RgbaImage, amount: i32) -> RgbaImage {
     let levels = amount.clamp(10, 255);
     let k = levels as f64 * (1.0 / 255.0);
     // the class of every pixel, computed once
+    let raw = img.as_raw();
     let class: Vec<u8> = img
         .pixels()
         .map(|p| {
@@ -23,44 +24,62 @@ pub fn oil_paint(img: &RgbaImage, amount: i32) -> RgbaImage {
             ((lum * k) as i64 & 0xff) as u8
         })
         .collect();
-    for y in 0..h {
-        for x in 0..w {
-            let mut count = [0u32; 256];
-            let mut sum = [[0u32; 3]; 256];
+    // One worker keeps the class tables between its pixels and puts back only the entries it touched (at most
+    // (2r+1)^2 of the 256), instead of clearing 4 KB and scanning all classes for every pixel. The winner is the class
+    // with the most pixels, the lowest class number among equals: the same as scanning the classes in order.
+    struct Tables {
+        count: [u32; 256],
+        sum: [[u32; 3]; 256],
+        touched: Vec<u8>,
+    }
+    super::par::pixels_init(
+        &mut out,
+        || Tables {
+            count: [0; 256],
+            sum: [[0; 3]; 256],
+            touched: Vec::with_capacity(128),
+        },
+        |t, x, y, out_pixel| {
+            let (x, y) = (x as i32, y as i32);
             for yy in (y - r).max(0)..=(y + r).min(h - 1) {
                 for xx in (x - r).max(0)..=(x + r).min(w - 1) {
                     let i = (yy * w + xx) as usize;
                     let c = class[i] as usize;
-                    let p = img.get_pixel(xx as u32, yy as u32);
-                    count[c] += 1;
+                    let p = &raw[i * 4..i * 4 + 3];
+                    if t.count[c] == 0 {
+                        t.touched.push(c as u8);
+                    }
+                    t.count[c] += 1;
                     for ch in 0..3 {
-                        sum[c][ch] += p[ch] as u32;
+                        t.sum[c][ch] += p[ch] as u32;
                     }
                 }
             }
-            let mut best = 0usize;
-            let mut best_n = 0u32;
-            for c in 0..=(levels as usize) {
-                if count[c] > best_n {
+            let (mut best, mut best_n) = (0usize, 0u32);
+            for &c in &t.touched {
+                let c = c as usize;
+                let n = t.count[c];
+                if n > best_n || (n == best_n && c < best) {
                     best = c;
-                    best_n = count[c];
+                    best_n = n;
                 }
             }
-            let a = img.get_pixel(x as u32, y as u32)[3];
             if best_n > 0 {
-                out.put_pixel(
-                    x as u32,
-                    y as u32,
-                    Rgba([
-                        (sum[best][0] / best_n) as u8,
-                        (sum[best][1] / best_n) as u8,
-                        (sum[best][2] / best_n) as u8,
-                        a,
-                    ]),
-                );
+                let sum = t.sum[best];
+                *out_pixel = Rgba([
+                    (sum[0] / best_n) as u8,
+                    (sum[1] / best_n) as u8,
+                    (sum[2] / best_n) as u8,
+                    out_pixel[3],
+                ]);
             }
-        }
-    }
+            for &c in &t.touched {
+                t.count[c as usize] = 0;
+                t.sum[c as usize] = [0; 3];
+            }
+            t.touched.clear();
+        },
+    );
     out
 }
 

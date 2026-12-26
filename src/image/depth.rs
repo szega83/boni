@@ -287,7 +287,10 @@ mod depth_tests {
         });
         for colors in [2, 16, 256] {
             let reduced = reduce_colors(&source, DepthMode::Colors(colors), true, false, [0, 0, 0]);
-            let palette = reduced.pixels().map(|p| p.0).collect::<std::collections::HashSet<_>>();
+            let palette = reduced
+                .pixels()
+                .map(|p| p.0)
+                .collect::<std::collections::HashSet<_>>();
             assert_eq!(reduced.dimensions(), source.dimensions());
             assert!((2..=colors as usize).contains(&palette.len()));
             assert!(palette.iter().all(|p| p[3] == 255));

@@ -1560,6 +1560,7 @@ pub const DE_MORE: &[(&str, &str)] = &[
         "Boni is an independent image viewer and editor inspired by IrfanView.",
         "Boni ist ein unabhängiger Bildbetrachter und -editor, inspiriert von IrfanView.",
     ),
+    ("Calculating...", "Berechnung läuft..."),
 ];
 
 pub const HU_MORE: &[(&str, &str)] = &[
@@ -3094,4 +3095,5 @@ pub const HU_MORE: &[(&str, &str)] = &[
         "Boni is an independent image viewer and editor inspired by IrfanView.",
         "A Boni egy független képnézegető és képszerkesztő, amelyet az IrfanView ihletett.",
     ),
+    ("Calculating...", "Számítás folyamatban..."),
 ];

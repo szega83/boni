@@ -129,12 +129,21 @@ pub fn cartoonize_with(img: &RgbaImage, t: &CartoonTuning) -> RgbaImage {
     if w < 2 || h < 2 {
         return img.clone();
     }
-    let mut colour = colour_layer(img, t);
-    // edge branch: independent of the colour branch, it looks at the original picture through a smoothing of its own
-    match t.method {
-        _ if t.outlines <= 0 => {} // no outlines: the outline branch is not computed at all
-        OutlineMethod::Contour => {
-            let mask = outline_strength(img, t.outlines);
+    // the colour branch and the edge branch do not depend on each other: they run at the same time
+    // (the edge branch looks at the original picture through a smoothing of its own)
+    let (mut colour, ink) = super::par::join(
+        || colour_layer(img, t),
+        || match t.method {
+            _ if t.outlines <= 0 => None, // no outlines: the outline branch is not computed at all
+            OutlineMethod::Contour => Some((outline_strength(img, t.outlines), 0.0)),
+            OutlineMethod::Xdog => Some((xdog_ink(img, t.outlines), ink_strength(t.outlines))),
+            // the strengths are already in the coverage
+            OutlineMethod::Combined => Some((combined_ink(img, t.outlines), 1.0)),
+        },
+    );
+    match (t.method, ink) {
+        (_, None) => {}
+        (OutlineMethod::Contour, Some((mask, _))) => {
             for (i, px) in colour.pixels_mut().enumerate() {
                 let m = mask[i] * t.opacity;
                 for c in 0..3 {
@@ -142,15 +151,7 @@ pub fn cartoonize_with(img: &RgbaImage, t: &CartoonTuning) -> RgbaImage {
                 }
             }
         }
-        OutlineMethod::Xdog => {
-            let ink = xdog_ink(img, t.outlines);
-            darken_with_ink(&mut colour, &ink, ink_strength(t.outlines));
-        }
-        OutlineMethod::Combined => {
-            // the strengths are already in the coverage
-            let ink = combined_ink(img, t.outlines);
-            darken_with_ink(&mut colour, &ink, 1.0);
-        }
+        (_, Some((ink, strength))) => darken_with_ink(&mut colour, &ink, strength),
     }
     for (i, px) in colour.pixels_mut().enumerate() {
         px[3] = img.as_raw()[i * 4 + 3];

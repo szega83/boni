@@ -34,6 +34,7 @@ impl App {
     pub(crate) fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
         self.begin_frame(&ctx);
+        self.poll_preview(&ctx);
         self.animation_tick(&ctx);
 
         // keys
@@ -94,6 +95,8 @@ impl App {
                 }
             });
 
+        self.busy_indicator(&ctx);
+
         // ----- dialogs
         self.page_thumbs_tick(&ctx);
         self.cursor_tick(&ctx);
@@ -119,6 +122,39 @@ impl App {
 }
 
 impl App {
+    /// While an effect is being calculated (it can take seconds on a large picture): a small notice with a spinner on
+    /// the picture area, and the "busy" mouse pointer, so that it is clear that the program is working, not frozen.
+    fn busy_indicator(&self, ctx: &egui::Context) {
+        if !self.preview_busy() || self.thumbs_mode {
+            return;
+        }
+        ctx.set_cursor_icon(egui::CursorIcon::Progress);
+        let pal = theme::pal();
+        egui::Area::new(egui::Id::NULL.with("effect_busy"))
+            .order(egui::Order::Foreground)
+            .interactable(false)
+            .pivot(egui::Align2::CENTER_TOP)
+            .fixed_pos(self.view_rect.center_top() + egui::vec2(0.0, 14.0))
+            .show(ctx, |ui| {
+                egui::Frame::new()
+                    .fill(pal.chrome)
+                    .stroke(egui::Stroke::new(1.0, pal.outline))
+                    .corner_radius(8.0)
+                    .inner_margin(egui::Margin::symmetric(14, 8))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            ui.add(egui::Spinner::new().size(16.0).color(pal.ink));
+                            ui.label(
+                                egui::RichText::new(i18n::tr("Calculating..."))
+                                    .color(pal.ink)
+                                    .size(13.5),
+                            );
+                        });
+                    });
+            });
+    }
+
     fn draw_chrome(&mut self, ui: &mut egui::Ui, actions: &mut Vec<Action>) {
         let hide_chrome = self.fullscreen;
 

@@ -2,6 +2,8 @@
 
 use image::RgbaImage;
 
+use super::par;
+
 // ------------------------------------------------------------------ helpers
 
 /// The three colour planes (R, G, B); pixels that are fully transparent read as grey 128 (the plug-in does the same
@@ -29,23 +31,19 @@ fn write_planes(img: &mut RgbaImage, p: &[Vec<u8>; 3]) {
 }
 
 /// Runs `f` on every row, then on every column, of a plane.
-fn rows_then_columns(plane: &mut [u8], w: usize, h: usize, f: &dyn Fn(&[u8], &mut [u8])) {
-    let mut out = vec![0u8; w.max(h)];
-    for y in 0..h {
-        let row = plane[y * w..(y + 1) * w].to_vec();
-        f(&row, &mut out[..w]);
-        plane[y * w..(y + 1) * w].copy_from_slice(&out[..w]);
-    }
-    let mut col = vec![0u8; h];
-    for x in 0..w {
-        for y in 0..h {
-            col[y] = plane[y * w + x];
-        }
-        f(&col, &mut out[..h]);
-        for y in 0..h {
-            plane[y * w + x] = out[y];
-        }
-    }
+fn rows_then_columns(plane: &mut [u8], w: usize, h: usize, f: &(dyn Fn(&[u8], &mut [u8]) + Sync)) {
+    // every line is independent: the rows are spread over the cores, then the picture is turned (transposed) so that the
+    // columns are rows too
+    let rows = |plane: &mut [u8], w: usize| {
+        par::rows(plane, w, |_, row| {
+            let line = row.to_vec();
+            f(&line, row);
+        });
+    };
+    rows(plane, w);
+    let mut turned = par::transpose(plane, w, h);
+    rows(&mut turned, h);
+    plane.copy_from_slice(&par::transpose(&turned, h, w));
 }
 
 /// One box blur of radius `r` along a line: trunc(mean of the 2r+1 values around, edges repeated, * 1 + 0.5)
@@ -171,11 +169,15 @@ pub fn blur_tv(img: &RgbaImage, iterations: i32, regularization: i32) -> RgbaIma
     }
     let steps = iterations.clamp(1, 10) as usize * 8;
     let k = (regularization.unsigned_abs().max(1) as f32) / 20.0;
-    for c in 0..3 {
+    let smooth = |c: usize| {
         let f: Vec<f32> = img.pixels().map(|p| p[c] as f32).collect();
-        let u = tv_smooth_plane(&f, w, h, steps, k);
-        for (i, p) in out.pixels_mut().enumerate() {
-            p[c] = u[i].round().clamp(0.0, 255.0) as u8;
+        tv_smooth_plane(&f, w, h, steps, k)
+    };
+    // (the three colour planes are independent)
+    let (r, (g, b)) = par::join(|| smooth(0), || par::join(|| smooth(1), || smooth(2)));
+    for (i, p) in out.pixels_mut().enumerate() {
+        for (c, plane) in [&r, &g, &b].into_iter().enumerate() {
+            p[c] = plane[i].round().clamp(0.0, 255.0) as u8;
         }
     }
     out
@@ -186,41 +188,56 @@ pub fn blur_tv(img: &RgbaImage, iterations: i32, regularization: i32) -> RgbaIma
 pub fn tv_smooth_plane(f: &[f32], w: usize, h: usize, steps: usize, k: f32) -> Vec<f32> {
     let mut current = f.to_vec();
     let mut next = current.clone();
-    let mut gradient = vec![(0.0, 0.0); w * h];
     for _ in 0..steps {
-        normal_gradient(&current, (w, h), &mut gradient);
-        diffuse(&current, &mut next, (w, h), &gradient, k);
+        tv_step(&current, &mut next, (w, h), k);
         std::mem::swap(&mut current, &mut next);
     }
     current
 }
 
-fn normal_gradient(plane: &[f32], (w, h): (usize, usize), gradient: &mut [(f32, f32)]) {
-    for y in 0..h {
-        for x in 0..w {
-            let i = y * w + x;
-            let gx = plane[y * w + (x + 1).min(w - 1)] - plane[i];
-            let gy = plane[(y + 1).min(h - 1) * w + x] - plane[i];
-            let norm = (gx * gx + gy * gy + 1.0).sqrt();
-            gradient[i] = (gx / norm, gy / norm);
-        }
-    }
-}
+/// Rows per work item of a diffusion step.
+const TV_BAND: usize = 32;
 
-fn diffuse(
-    plane: &[f32],
-    next: &mut [f32],
-    (w, h): (usize, usize),
-    gradient: &[(f32, f32)],
-    strength: f32,
-) {
-    for y in 0..h {
+/// One diffusion step. The normalized gradient of a row is made only for the rows being worked on (and the one above,
+/// whose vertical part the first row needs) and kept in three row-sized buffers, instead of in a picture-sized array that
+/// is written and read again for every step: far less memory traffic, which is what limits this loop.
+fn tv_step(plane: &[f32], next: &mut [f32], (w, h): (usize, usize), strength: f32) {
+    let gradient_row = |y: usize, gx: &mut [f32], gy: &mut [f32]| {
+        let (row, below) = (
+            &plane[y * w..(y + 1) * w],
+            &plane[(y + 1).min(h - 1) * w..][..w],
+        );
         for x in 0..w {
-            let i = y * w + x;
-            let dx = gradient[i].0 - if x > 0 { gradient[i - 1].0 } else { 0.0 };
-            let dy = gradient[i].1 - if y > 0 { gradient[i - w].1 } else { 0.0 };
-            next[i] = plane[i] + 0.12_f32 * strength * (dx + dy) * 4.0;
+            let dx = row[(x + 1).min(w - 1)] - row[x];
+            let dy = below[x] - row[x];
+            let norm = (dx * dx + dy * dy + 1.0).sqrt();
+            gx[x] = dx / norm;
+            gy[x] = dy / norm;
         }
+    };
+    let band = |first_row: usize, out: &mut [f32]| {
+        let (mut gx, mut gy, mut gy_above) = (vec![0.0; w], vec![0.0; w], vec![0.0; w]);
+        if first_row > 0 {
+            gradient_row(first_row - 1, &mut gx, &mut gy_above);
+        }
+        for (r, row) in out.chunks_exact_mut(w).enumerate() {
+            let y = first_row + r;
+            gradient_row(y, &mut gx, &mut gy);
+            for x in 0..w {
+                let dx = gx[x] - if x > 0 { gx[x - 1] } else { 0.0 };
+                let dy = gy[x] - if y > 0 { gy_above[x] } else { 0.0 };
+                row[x] = plane[y * w + x] + 0.12_f32 * strength * (dx + dy) * 4.0;
+            }
+            std::mem::swap(&mut gy, &mut gy_above);
+        }
+    };
+    if w * h < 8_000 {
+        band(0, next);
+    } else {
+        use rayon::prelude::*;
+        next.par_chunks_mut(w * TV_BAND)
+            .enumerate()
+            .for_each(|(i, out)| band(i * TV_BAND, out));
     }
 }
 
@@ -232,19 +249,22 @@ fn diffuse(
 pub fn median(img: &RgbaImage, size: i32) -> RgbaImage {
     let mut out = img.clone();
     let half = (size | 1).clamp(3, 9) / 2;
-    let mut channels: [Vec<i32>; 3] = std::array::from_fn(|_| Vec::new());
-    for (x, y, pixel) in out.enumerate_pixels_mut() {
-        collect_neighborhood(img, (x as i32, y as i32), half, &mut channels);
-        for (sample, values) in pixel.0.iter_mut().zip(&mut channels) {
-            values.sort_unstable();
-            let mid = values.len() / 2;
-            *sample = if values.len() % 2 == 0 {
-                ((values[mid - 1] + values[mid]) / 2) as u8
-            } else {
-                values[mid] as u8
-            };
-        }
-    }
+    par::pixels_init(
+        &mut out,
+        || -> [Vec<i32>; 3] { std::array::from_fn(|_| Vec::new()) },
+        |channels, x, y, pixel| {
+            collect_neighborhood(img, (x as i32, y as i32), half, channels);
+            for (sample, values) in pixel.0.iter_mut().zip(channels.iter_mut()) {
+                values.sort_unstable();
+                let mid = values.len() / 2;
+                *sample = if values.len() % 2 == 0 {
+                    ((values[mid - 1] + values[mid]) / 2) as u8
+                } else {
+                    values[mid] as u8
+                };
+            }
+        },
+    );
     out
 }
 
@@ -282,13 +302,13 @@ pub fn unsharp_mask(img: &RgbaImage, amount: i32) -> RgbaImage {
         return out;
     }
     let k = a + 1.0;
-    for (x, y, pixel) in out.enumerate_pixels_mut() {
+    par::pixels(&mut out, |x, y, pixel| {
         let sum = unsharp_neighborhood(img, (x as i32, y as i32));
         for (sample, total) in pixel.0.iter_mut().zip(sum) {
             let blurred = (total / 25) as f64;
             *sample = ((f64::from(*sample) * k - blurred * a) as i64).clamp(0, 255) as u8;
         }
-    }
+    });
     out
 }
 

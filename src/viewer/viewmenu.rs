@@ -144,10 +144,12 @@ impl App {
         self.anim = None; // a page chosen by hand stops the animation
         match load_page(&path, n) {
             Ok((img, bpp)) => {
+                self.sync_dialog_with_picture();
                 let version = self.next_version();
                 if let Some(d) = self.doc.as_mut() {
                     d.show_page(img, bpp, n, version);
                 }
+                self.sync_dialog_with_picture();
                 self.sel = None;
                 if !self.lock_scroll {
                     self.pan = egui::Vec2::ZERO;

@@ -450,3 +450,53 @@ fn tv_blur_smooths_noise_but_keeps_flat_areas() {
     i.put_pixel(5, 5, Rgba([200, 200, 200, 255]));
     assert!(blur_tv(&i, 3, 20).get_pixel(5, 5)[0] < 200);
 }
+
+/// The effects are spread over all cores; what they make must not depend on how many there are.
+#[test]
+fn the_result_does_not_depend_on_the_number_of_threads() {
+    let img = RgbaImage::from_fn(300, 170, |x, y| {
+        let n = (x.wrapping_mul(2654435761) ^ y.wrapping_mul(40503)) >> 7;
+        image::Rgba([
+            (x / 3) as u8 ^ n as u8,
+            (y / 2) as u8,
+            ((x + y) / 5) as u8 ^ (n >> 3) as u8,
+            if x % 50 == 0 { 0 } else { 255 },
+        ])
+    });
+    let all = |img: &RgbaImage| -> Vec<RgbaImage> {
+        let mut out: Vec<RgbaImage> = (1..=49usize)
+            .map(|nr| {
+                let (a, b) = match (super::amount_range(nr), super::second_range(nr)) {
+                    (Some((_, _, a)), Some((_, _, b))) => (a, b),
+                    (Some((_, _, a)), None) => (a, 0),
+                    _ => (0, 0),
+                };
+                super::apply(img, nr, a, b).unwrap()
+            })
+            .collect();
+        for outline in [0, 35, 90] {
+            out.push(super::cartoonize(
+                img,
+                &super::CartoonParams {
+                    smoothing: 3,
+                    levels: 6,
+                    outline,
+                },
+            ));
+        }
+        out
+    };
+    let one = rayon::ThreadPoolBuilder::new()
+        .num_threads(1)
+        .build()
+        .unwrap()
+        .install(|| all(&img));
+    let many = rayon::ThreadPoolBuilder::new()
+        .num_threads(7)
+        .build()
+        .unwrap()
+        .install(|| all(&img));
+    for (i, (a, b)) in one.iter().zip(&many).enumerate() {
+        assert!(a == b, "effect index {i} differs between 1 and 7 threads");
+    }
+}

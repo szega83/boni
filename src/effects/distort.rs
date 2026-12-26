@@ -82,27 +82,22 @@ fn diagonal(img: &RgbaImage) -> f64 {
 
 fn remap_radius(
     img: &RgbaImage,
-    offset: impl Fn(f64, f64, f64) -> Option<(f64, f64)>,
+    offset: impl Fn(f64, f64, f64) -> Option<(f64, f64)> + Sync + Send,
 ) -> RgbaImage {
     let (w, h) = (img.width() as i32, img.height() as i32);
     let (cx, cy) = (w / 2, h / 2);
     let mut out = img.clone();
-    for x in 0..w {
-        for yd in 0..h {
-            let (dx, dy) = ((x - cx) as f64, (yd - cy) as f64);
-            let radius = (dx * dx + dy * dy).sqrt();
-            let Some((sx, sy)) = offset(dx, dy, radius) else {
-                continue;
-            };
-            let sx = ((sx + cx as f64) as i32).clamp(0, w - 1);
-            let sy = ((sy + cy as f64) as i32).clamp(0, h - 1);
-            out.put_pixel(
-                x as u32,
-                (h - 1 - yd) as u32,
-                *img.get_pixel(sx as u32, (h - 1 - sy) as u32),
-            );
-        }
-    }
+    super::par::pixels(&mut out, |x, y, pixel| {
+        let (x, yd) = (x as i32, h - 1 - y as i32);
+        let (dx, dy) = ((x - cx) as f64, (yd - cy) as f64);
+        let radius = (dx * dx + dy * dy).sqrt();
+        let Some((sx, sy)) = offset(dx, dy, radius) else {
+            return;
+        };
+        let sx = ((sx + cx as f64) as i32).clamp(0, w - 1);
+        let sy = ((sy + cy as f64) as i32).clamp(0, h - 1);
+        *pixel = *img.get_pixel(sx as u32, (h - 1 - sy) as u32);
+    });
     out
 }
 

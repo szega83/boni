@@ -374,6 +374,17 @@ impl ImgDlg {
         })
     }
 
+    /// Does the preview of this dialog take long enough to be made by a worker thread (effects)?
+    pub fn is_slow(&self) -> bool {
+        matches!(
+            self,
+            ImgDlg::Browser { .. }
+                | ImgDlg::Stained { .. }
+                | ImgDlg::Skew { .. }
+                | ImgDlg::Tilt { .. }
+        )
+    }
+
     pub fn wants_pick(&self) -> bool {
         matches!(self, ImgDlg::Alpha { mode: 0, .. } | ImgDlg::Replace { .. })
     }
@@ -406,7 +417,7 @@ impl App {
             return;
         }
         let version = self.next_version();
-        self.doc = Some(Doc::unsaved(img, bpp, "New", name.into(), version));
+        self.replace_document(Some(Doc::unsaved(img, bpp, "New", name.into(), version)));
         self.sel = None;
         self.sel_poly.clear();
         self.pan = egui::Vec2::ZERO;
@@ -415,10 +426,94 @@ impl App {
     }
 
     fn open_img_dialog(&mut self, d: ImgDlg) {
-        if let Some(img) = d.render() {
-            self.set_preview(img);
-        }
+        self.cancel_preview_job();
+        // Navigation can happen in the same frame the dialog opens.
+        self.dlg_doc_key = self.doc.as_ref().map(|doc| (doc.id, doc.page));
+        self.request_preview(&d);
         self.dialog = Dialog::Img(Box::new(d));
+    }
+
+    /// Makes the live preview of a dialog. The effects can take seconds on a large picture, so their previews are made
+    /// by a worker thread (the window stays alive and shows that it is working, see `poll_preview`); the quick ones are
+    /// made at once. While a preview is being made, the newest settings wait and replace older waiting ones.
+    pub(crate) fn request_preview(&mut self, d: &ImgDlg) {
+        if self.sync_render || !d.is_slow() {
+            if let Some(img) = d.render() {
+                self.set_preview(img);
+            }
+            return;
+        }
+        if self.render_job.is_some() {
+            self.render_next = Some(Box::new(d.clone()));
+        } else {
+            self.start_preview_job(d.clone());
+        }
+    }
+
+    fn start_preview_job(&mut self, d: ImgDlg) {
+        self.render_gen += 1;
+        let generation = self.render_gen;
+        let (tx, rx) = std::sync::mpsc::channel();
+        let delay = std::env::var("BONI_FX_DELAY_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok());
+        std::thread::Builder::new()
+            .name("boni-preview".into())
+            .spawn(move || {
+                if let Some(ms) = delay {
+                    // (a developer option: makes the "working" state last long enough to look at)
+                    std::thread::sleep(std::time::Duration::from_millis(ms));
+                }
+                let img = crate::effects::par::in_background_pool(|| d.render());
+                let _ = tx.send((generation, img));
+            })
+            .expect("start the preview thread");
+        self.render_job = Some(rx);
+    }
+
+    /// Is a preview being made (or waiting to be made)?
+    pub(crate) fn preview_busy(&self) -> bool {
+        self.render_job.is_some() || self.render_next.is_some()
+    }
+
+    /// Discard the result and any pending confirmation for a preview that is no longer wanted.
+    pub(crate) fn cancel_preview_job(&mut self) {
+        self.render_gen += 1;
+        self.render_next = None;
+        self.render_ok_pending = false;
+    }
+
+    /// Once per frame: takes over a finished preview, starts the one that waited meanwhile, and finishes a dialog whose
+    /// OK was pressed while it was still working.
+    pub(crate) fn poll_preview(&mut self, ctx: &egui::Context) {
+        if !matches!(&self.dialog, Dialog::Img(d) if d.is_slow()) && self.preview_busy() {
+            self.cancel_preview_job();
+        }
+        if let Some(rx) = &self.render_job {
+            match rx.try_recv() {
+                Ok((generation, img)) => {
+                    self.render_job = None;
+                    if let Some(next) = self.render_next.take() {
+                        // newer settings are waiting: this result is already out of date
+                        self.start_preview_job(*next);
+                    } else if let (Some(img), true) = (img, generation == self.render_gen) {
+                        self.set_preview(img);
+                    }
+                    ctx.request_repaint();
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(50));
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.render_job = None,
+            }
+        }
+        if self.render_ok_pending && !self.preview_busy() {
+            self.render_ok_pending = false;
+            if let Dialog::Img(d) = std::mem::replace(&mut self.dialog, Dialog::None) {
+                let key = d.key();
+                self.img_dialog_after(d, key, 1);
+            }
+        }
     }
 
     /// A click in the picture while a colour-picking dialog is open.
@@ -464,18 +559,23 @@ impl App {
     }
 
     /// Updates the preview and handles OK / Cancel after a dialog (or the Effects bar) was drawn.
-    fn img_dialog_after(&mut self, d: Box<ImgDlg>, before: String, result: i32) {
+    pub(crate) fn img_dialog_after(&mut self, d: Box<ImgDlg>, before: String, result: i32) {
         if d.key() != before {
-            if let Some(img) = d.render() {
-                self.set_preview(img);
-            }
+            self.render_ok_pending = false;
+            self.request_preview(&d);
         }
         match result {
             0 => self.dialog = Dialog::Img(d),
             2 => {
+                self.cancel_preview_job();
                 if let Some(base) = d.base() {
                     self.finish_preview(base.clone(), false);
                 }
+            }
+            // OK while the preview is still being made: the dialog stays until the picture is ready
+            _ if d.is_slow() && self.preview_busy() => {
+                self.render_ok_pending = true;
+                self.dialog = Dialog::Img(d);
             }
             _ => self.finish_img_dialog(*d),
         }
@@ -490,8 +590,13 @@ impl App {
                 &self.dialog,
                 Dialog::Text { .. } | Dialog::Color { .. } | Dialog::Overlay { .. }
             );
-        let key = self.doc.as_ref().map(|d| (d.id, d.page));
-        let (true, Some(key)) = (has_base, key) else {
+        if !has_base {
+            self.dlg_doc_key = None;
+            return;
+        }
+        let Some(key) = self.doc.as_ref().map(|d| (d.id, d.page)) else {
+            self.cancel_preview_job();
+            self.dialog = Dialog::None;
             self.dlg_doc_key = None;
             return;
         };
@@ -499,14 +604,14 @@ impl App {
         if old.is_none() || old == Some(key) {
             return;
         }
+        self.cancel_preview_job();
         let Some(doc) = &self.doc else { return };
         if let Dialog::Img(d) = &mut self.dialog {
             if let ImgDlg::Browser { base, region, .. } = &mut **d {
                 *base = doc.img.clone();
                 *region = None;
-                if let Some(preview) = d.render() {
-                    self.set_preview(preview);
-                }
+                let d = d.clone();
+                self.request_preview(&d);
                 return;
             }
         }

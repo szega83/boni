@@ -65,50 +65,41 @@ pub(crate) fn xdog_layer(img: &RgbaImage, outlines: i32, with_heavy_lines: bool)
     let t = XdogTuning::for_setting(outlines, w, h);
     // OKLab lightness and the two colour planes: edges between colours of the same lightness count too
     let n = w * h;
-    let (mut l, mut ca, mut cb) = (vec![0f32; n], vec![0f32; n], vec![0f32; n]);
-    for (i, p) in img.pixels().enumerate() {
-        let [a, b, c] = rgb_to_oklab(p[0], p[1], p[2]);
-        l[i] = a;
-        ca[i] = b;
-        cb[i] = c;
-    }
+    let [l, ca, cb] = oklab_planes(img);
     let dog = |sigma: f32| -> Vec<f32> {
         let band = |plane: &[f32]| -> Vec<f32> {
-            let (g1, g2) = (
-                gaussian_plane(plane, w, h, sigma),
-                gaussian_plane(plane, w, h, sigma * 1.6),
+            let (g1, g2) = par::join(
+                || gaussian_plane(plane, w, h, sigma),
+                || gaussian_plane(plane, w, h, sigma * 1.6),
             );
             g1.iter().zip(&g2).map(|(a, b)| a - b).collect()
         };
-        let (dl, da, db) = (band(&l), band(&ca), band(&cb));
+        let (dl, (da, db)) = par::join(|| band(&l), || par::join(|| band(&ca), || band(&cb)));
         // large on both sides of an edge, but the bright side counts less: the line hugs the dark side (like ink drawn
         // on the darker object) and leaves only a thin rim on the light side, which keeps bright surroundings clean
-        (0..n)
-            .map(|i| {
-                let u = if dl[i] > 0.0 { dl[i] * 0.55 } else { -dl[i] };
-                (u * u + 0.64 * (da[i] * da[i] + db[i] * db[i])).sqrt()
-            })
-            .collect()
+        par::map_index(n, |i| {
+            let u = if dl[i] > 0.0 { dl[i] * 0.55 } else { -dl[i] };
+            (u * u + 0.64 * (da[i] * da[i] + db[i] * db[i])).sqrt()
+        })
     };
+    // (the two scales are independent)
+    let (dog_fine, dog_coarse) = par::join(|| dog(t.sigma_fine), || dog(t.sigma_coarse));
     // fine scale: a crisp line along every edge that is clear enough (soft tanh threshold, continuous ink)
     let phi = 2.0 / t.ramp_fine;
-    let fine: Vec<f32> = dog(t.sigma_fine)
-        .iter()
-        .map(|&u| {
-            if u <= t.eps_fine {
-                0.0
-            } else {
-                (phi * (u - t.eps_fine)).tanh()
-            }
-        })
-        .collect();
+    let fine: Vec<f32> = par::map_index(n, |i| {
+        let u = dog_fine[i];
+        if u <= t.eps_fine {
+            0.0
+        } else {
+            (phi * (u - t.eps_fine)).tanh()
+        }
+    });
     // coarse scale: how large the structure is that the edge belongs to; large boundaries get a heavier line (the fine
     // line grown by a pixel), small features keep the thin one
-    let big: Vec<f32> = dog(t.sigma_coarse)
-        .iter()
-        .map(|&u| ((u - t.eps_coarse) / t.ramp_coarse).clamp(0.0, 1.0))
-        .map(|x| x * x * (3.0 - 2.0 * x))
-        .collect();
+    let big: Vec<f32> = par::map_index(n, |i| {
+        let x = ((dog_coarse[i] - t.eps_coarse) / t.ramp_coarse).clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    });
     let wide = grow_lines(&fine, w, h, 1);
     let widest = grow_lines(&wide, w, h, 1);
     let mut ink: Vec<f32> = (0..w * h)

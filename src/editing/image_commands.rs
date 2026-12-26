@@ -67,19 +67,13 @@ impl App {
             }
             Action::EffectsBrowser | Action::Effect(_) if self.fx_open() => {
                 // already open: an effect from the menu chooses it in the bar, the toolbar button / Ctrl+E closes the bar
-                if let (Action::Effect(n), Dialog::Img(d)) = (a, &mut self.dialog) {
-                    if let ImgDlg::Browser { sel, .. } = &mut **d {
+                if let Dialog::Img(mut d) = std::mem::replace(&mut self.dialog, Dialog::None) {
+                    let before = d.key();
+                    if let (Action::Effect(n), ImgDlg::Browser { sel, .. }) = (a, &mut *d) {
                         *sel = (n as usize).clamp(1, 49);
-                    }
-                    // (the bar compares its settings from one frame to the next, and this change comes between two
-                    // frames: the preview has to be made now or it would keep showing the previous effect)
-                    let preview = d.render();
-                    if let Some(img) = preview {
-                        self.set_preview(img);
-                    }
-                } else if let Dialog::Img(d) = std::mem::replace(&mut self.dialog, Dialog::None) {
-                    if let Some(base) = d.base() {
-                        self.finish_preview(base.clone(), false);
+                        self.img_dialog_after(d, before, 0);
+                    } else {
+                        self.img_dialog_after(d, before, 2);
                     }
                 }
             }

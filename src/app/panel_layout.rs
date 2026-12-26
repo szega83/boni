@@ -5,7 +5,7 @@ use super::*;
 impl App {
     pub(super) fn fit_window_to_panels(&mut self, ctx: &egui::Context) {
         if !self.fullscreen {
-            let chrome = ctx.content_rect().size() - self.view_rect.size();
+            let chrome = self.view_chrome;
             self.chrome = egui::vec2(chrome.x.clamp(0.0, 400.0), chrome.y.clamp(40.0, 300.0));
         }
 
@@ -38,7 +38,7 @@ impl App {
         }
 
         let zoom = self.effective_zoom(self.view_rect.size());
-        let chrome = ctx.content_rect().size() - self.view_rect.size();
+        let chrome = self.view_chrome;
         let chrome_h = chrome.y.clamp(40.0, 200.0);
         let side_w = chrome.x.clamp(0.0, 300.0);
         let min_w = (self.toolbar_w + 24.0).max(480.0);
@@ -146,8 +146,7 @@ impl App {
 
     fn update_minimum_size(&mut self, ctx: &egui::Context, can_resize: bool) {
         let min_width = (self.toolbar_w + 24.0).max(480.0);
-        let chrome_height =
-            (ctx.content_rect().height() - self.view_rect.height()).clamp(40.0, 300.0);
+        let chrome_height = self.view_chrome.y.clamp(40.0, 300.0);
         let side_height = if self.fx_open() {
             self.paint_h.max(FX_MIN_H)
         } else {

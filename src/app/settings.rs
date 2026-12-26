@@ -128,11 +128,6 @@ fn config_path() -> Option<PathBuf> {
     config_base().map(|b| b.join("Boni").join("settings.ini"))
 }
 
-/// The settings folder of the program's earlier name (read when Boni has no settings of its own yet, never written).
-pub fn legacy_config_dir() -> Option<PathBuf> {
-    config_base().map(|b| b.join("IrfanViewNG"))
-}
-
 fn config_base() -> Option<PathBuf> {
     if NO_CONFIG.load(std::sync::atomic::Ordering::Relaxed) {
         return None;
@@ -146,17 +141,6 @@ fn config_base() -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
     }
-}
-
-/// Boni's own settings file wins; only when it does not exist, the file of the earlier name is read (never written).
-fn read_with_legacy(
-    own: &std::path::Path,
-    legacy: Option<&std::path::Path>,
-) -> std::io::Result<String> {
-    std::fs::read_to_string(own).or_else(|e| match legacy {
-        Some(l) if e.kind() == std::io::ErrorKind::NotFound => std::fs::read_to_string(l),
-        _ => Err(e),
-    })
 }
 
 fn fit_to_n(f: FitMode) -> i32 {
@@ -213,13 +197,7 @@ impl Settings {
     pub fn load() -> Self {
         let mut s = Settings::default();
         let Some(p) = config_path() else { return s };
-        let text = read_with_legacy(
-            &p,
-            legacy_config_dir()
-                .map(|d| d.join("settings.ini"))
-                .as_deref(),
-        );
-        let Ok(text) = text else {
+        let Ok(text) = std::fs::read_to_string(p) else {
             return s;
         };
         for line in text.lines() {
@@ -377,33 +355,5 @@ mod tests {
         assert_eq!(clean_slideshow_secs(9999.0), 600.0);
         assert_eq!(clean_slideshow_secs(2.5), 2.5);
         assert!(std::time::Duration::try_from_secs_f32(clean_slideshow_secs(f32::NAN)).is_ok());
-    }
-
-    #[test]
-    fn boni_settings_win_and_the_earlier_names_settings_are_the_fallback() {
-        let d = std::env::temp_dir().join(format!("boni_legacy_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&d);
-        std::fs::create_dir_all(d.join("Boni")).unwrap();
-        std::fs::create_dir_all(d.join("IrfanViewNG")).unwrap();
-        let (own, old) = (
-            d.join("Boni/settings.ini"),
-            d.join("IrfanViewNG/settings.ini"),
-        );
-        // clean install: nothing to read
-        assert!(read_with_legacy(&own, Some(&old)).is_err());
-        // upgrade: only the legacy file exists
-        std::fs::write(&old, "jpeg_quality=91\n").unwrap();
-        assert_eq!(
-            read_with_legacy(&own, Some(&old)).unwrap(),
-            "jpeg_quality=91\n"
-        );
-        // Boni's file takes over, the legacy file is left alone
-        std::fs::write(&own, "jpeg_quality=70\n").unwrap();
-        assert_eq!(
-            read_with_legacy(&own, Some(&old)).unwrap(),
-            "jpeg_quality=70\n"
-        );
-        assert_eq!(std::fs::read_to_string(&old).unwrap(), "jpeg_quality=91\n");
-        let _ = std::fs::remove_dir_all(&d);
     }
 }

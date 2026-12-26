@@ -85,25 +85,24 @@ pub fn skew_shear(img: &RgbaImage, p: &SkewParams) -> RgbaImage {
     };
     let mut out = RgbaImage::from_pixel(nw.max(1) as u32, nh.max(1) as u32, bg);
     if p.old_image {
-        for y in 0..out.height() {
-            for x in 0..out.width() {
-                let (u, v) = (
-                    (x as f64 + 0.5) * w as f64 / out.width() as f64,
-                    (y as f64 + 0.5) * h as f64 / out.height() as f64,
-                );
-                if let Some(c) = sample_premul(img, u, v) {
-                    let a = c[3] / 255.0;
-                    let un = |k: usize| {
-                        if a > 0.0 {
-                            (c[k] / a).round().clamp(0.0, 255.0) as u8
-                        } else {
-                            0
-                        }
-                    };
-                    out.put_pixel(x, y, Rgba([un(0), un(1), un(2), c[3].round() as u8]));
-                }
+        let (ow, oh) = (out.width() as f64, out.height() as f64);
+        crate::effects::par::pixels(&mut out, |x, y, pixel| {
+            let (u, v) = (
+                (x as f64 + 0.5) * w as f64 / ow,
+                (y as f64 + 0.5) * h as f64 / oh,
+            );
+            if let Some(c) = sample_premul(img, u, v) {
+                let a = c[3] / 255.0;
+                let un = |k: usize| {
+                    if a > 0.0 {
+                        (c[k] / a).round().clamp(0.0, 255.0) as u8
+                    } else {
+                        0
+                    }
+                };
+                *pixel = Rgba([un(0), un(1), un(2), c[3].round() as u8]);
             }
-        }
+        });
     }
     let (sx, sy) = (sx as f64, sy as f64);
     let det = 1.0 - sx * sy;
@@ -117,8 +116,8 @@ pub fn skew_shear(img: &RgbaImage, p: &SkewParams) -> RgbaImage {
         if sx < 0.0 { extra_w as f64 } else { 0.0 },
         if sy < 0.0 { extra_h as f64 } else { 0.0 },
     );
-    for y in 0..out.height() {
-        for x in 0..out.width() {
+    crate::effects::par::pixels(&mut out, |x, y, pixel| {
+        {
             let mut acc = [0.0f64; 4];
             for (ox, oy) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
                 let (xx, yy) = (x as f64 + ox - tx, y as f64 + oy - ty);
@@ -131,10 +130,10 @@ pub fn skew_shear(img: &RgbaImage, p: &SkewParams) -> RgbaImage {
             }
             let a = acc[3] / 255.0;
             if a <= 0.0 {
-                continue;
+                return;
             }
             // composite over what is there (the background or the stretched old picture)
-            let o = *out.get_pixel(x, y);
+            let o = *pixel;
             let oa = o[3] as f64 / 255.0;
             let ra = a + oa * (1.0 - a);
             let mut px = [0u8; 4];
@@ -143,8 +142,8 @@ pub fn skew_shear(img: &RgbaImage, p: &SkewParams) -> RgbaImage {
                 px[k] = v.round().clamp(0.0, 255.0) as u8;
             }
             px[3] = (ra * 255.0).round().clamp(0.0, 255.0) as u8;
-            out.put_pixel(x, y, Rgba(px));
+            *pixel = Rgba(px);
         }
-    }
+    });
     out
 }

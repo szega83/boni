@@ -19,29 +19,45 @@ pub(crate) fn gaussian_plane(f: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f
         .collect();
     let sum: f32 = k.iter().sum();
     k.iter_mut().for_each(|v| *v /= sum);
-    let tmp = gaussian_pass(f, (w, h), &k, |x, y, offset| (x + offset, y));
-    gaussian_pass(&tmp, (w, h), &k, |x, y, offset| (x, y + offset))
+    let tmp = gaussian_horizontal(f, (w, h), &k);
+    gaussian_vertical(&tmp, (w, h), &k)
 }
 
-fn gaussian_pass(
-    plane: &[f32],
-    (w, h): (usize, usize),
-    weights: &[f32],
-    shift: impl Fn(isize, isize, isize) -> (isize, isize),
-) -> Vec<f32> {
+/// Every value becomes the weighted sum of the values around it in its row (the edge value repeated). The sum is made as
+/// one multiply-add over the whole row per weight: contiguous memory the processor can read ahead and vectorize,
+/// instead of a bounds-checked, clamped lookup per tap. The additions happen in the same order as in the plain
+/// loop over the taps, so the result is bit for bit the same.
+fn gaussian_horizontal(plane: &[f32], (w, h): (usize, usize), weights: &[f32]) -> Vec<f32> {
+    let radius = weights.len() / 2;
+    let mut out = vec![0.0; w * h];
+    par::rows(&mut out, w, |y, row| {
+        let src = &plane[y * w..(y + 1) * w];
+        // the row with `radius` copies of its first and last value at both ends
+        let mut padded = Vec::with_capacity(w + 2 * radius);
+        padded.resize(radius, src[0]);
+        padded.extend_from_slice(src);
+        padded.resize(w + 2 * radius, src[w - 1]);
+        for (j, weight) in weights.iter().enumerate() {
+            for (acc, v) in row.iter_mut().zip(&padded[j..j + w]) {
+                *acc += weight * v;
+            }
+        }
+    });
+    out
+}
+
+/// The same down the columns: an output row is the weighted sum of whole rows above and below it.
+fn gaussian_vertical(plane: &[f32], (w, h): (usize, usize), weights: &[f32]) -> Vec<f32> {
     let radius = (weights.len() / 2) as isize;
     let mut out = vec![0.0; w * h];
-    for (i, pixel) in out.iter_mut().enumerate() {
-        let (x, y) = ((i % w) as isize, (i / w) as isize);
-        let mut acc = 0.0;
+    par::rows(&mut out, w, |y, row| {
         for (j, weight) in weights.iter().enumerate() {
-            let (xx, yy) = shift(x, y, j as isize - radius);
-            let xx = xx.clamp(0, w as isize - 1) as usize;
-            let yy = yy.clamp(0, h as isize - 1) as usize;
-            acc += weight * plane[yy * w + xx];
+            let yy = (y as isize + j as isize - radius).clamp(0, h as isize - 1) as usize;
+            for (acc, v) in row.iter_mut().zip(&plane[yy * w..(yy + 1) * w]) {
+                *acc += weight * v;
+            }
         }
-        *pixel = acc;
-    }
+    });
     out
 }
 
@@ -130,20 +146,26 @@ pub(crate) struct EdgeField {
 pub(crate) fn structure_edges(img: &RgbaImage, sigma: f32) -> EdgeField {
     let (w, h) = (img.width() as usize, img.height() as usize);
     let n = w * h;
-    let (mut lp, mut ap, mut bp) = (vec![0f32; n], vec![0f32; n], vec![0f32; n]);
-    for (i, p) in img.pixels().enumerate() {
-        let [l, a, b] = rgb_to_oklab(p[0], p[1], p[2]);
-        lp[i] = l * 255.0;
-        ap[i] = a;
-        bp[i] = b;
-    }
-    let ls: Vec<f32> = gaussian_plane(&tv_smooth_plane(&lp, w, h, 24, 1.0), w, h, sigma * 0.7)
-        .iter()
-        .map(|v| v / 255.0)
-        .collect();
-    let (asm, bsm) = (
-        gaussian_plane(&ap, w, h, sigma * 1.4),
-        gaussian_plane(&bp, w, h, sigma * 1.4),
+    let lab = oklab_planes(img);
+    let (lp, ap, bp) = (
+        lab[0].iter().map(|l| l * 255.0).collect::<Vec<f32>>(),
+        &lab[1],
+        &lab[2],
+    );
+    // (the three planes are smoothed at the same time)
+    let (ls, (asm, bsm)) = par::join(
+        || -> Vec<f32> {
+            gaussian_plane(&tv_smooth_plane(&lp, w, h, 24, 1.0), w, h, sigma * 0.7)
+                .iter()
+                .map(|v| v / 255.0)
+                .collect()
+        },
+        || {
+            par::join(
+                || gaussian_plane(ap, w, h, sigma * 1.4),
+                || gaussian_plane(bp, w, h, sigma * 1.4),
+            )
+        },
     );
     let at = |f: &[f32], x: isize, y: isize| {
         f[(y.clamp(0, h as isize - 1) as usize) * w + x.clamp(0, w as isize - 1) as usize]
@@ -155,11 +177,9 @@ pub(crate) fn structure_edges(img: &RgbaImage, sigma: f32) -> EdgeField {
         )
     };
     let wc = 1.5f32;
-    let mut raw = vec![0f32; n];
-    let mut theta = vec![0f32; n];
-    let mut gl = vec![(0f32, 0f32); n];
-    for y in 0..h as isize {
-        for x in 0..w as isize {
+    let tensor: Vec<(f32, f32, (f32, f32))> = par::map_index(n, |i| {
+        let (x, y) = ((i % w) as isize, (i / w) as isize);
+        {
             let (lx, ly) = grad(&ls, x, y);
             let (ax, ay) = grad(&asm, x, y);
             let (bx, by) = grad(&bsm, x, y);
@@ -169,29 +189,28 @@ pub(crate) fn structure_edges(img: &RgbaImage, sigma: f32) -> EdgeField {
             let jxy = lx * ly + wc * wc * (ax * ay + bx * by);
             let tr = jxx + jyy;
             let disc = ((jxx - jyy) * (jxx - jyy) + 4.0 * jxy * jxy).sqrt();
-            let i = y as usize * w + x as usize;
-            raw[i] = (0.5 * (tr + disc)).sqrt();
-            theta[i] = 0.5 * (2.0 * jxy).atan2(jxx - jyy);
-            gl[i] = (lx, ly);
+            (
+                (0.5 * (tr + disc)).sqrt(),
+                0.5 * (2.0 * jxy).atan2(jxx - jyy),
+                (lx, ly),
+            )
         }
-    }
+    });
+    let raw: Vec<f32> = tensor.iter().map(|t| t.0).collect();
+    let theta: Vec<f32> = tensor.iter().map(|t| t.1).collect();
+    let gl: Vec<(f32, f32)> = tensor.iter().map(|t| t.2).collect();
     // non-maximum suppression: keep a pixel only where it is the strongest across the edge
-    let mut mag = vec![0f32; n];
-    for y in 0..h {
-        for x in 0..w {
-            let i = y * w + x;
-            let m = raw[i];
-            if m <= 0.0 {
-                continue;
-            }
-            let (dx, dy) = (theta[i].cos(), theta[i].sin());
-            let a = sample_plane(&raw, (w, h), (x as f32 + dx, y as f32 + dy));
-            let b = sample_plane(&raw, (w, h), (x as f32 - dx, y as f32 - dy));
-            if m >= a && m > b {
-                mag[i] = m;
-            }
+    let mag: Vec<f32> = par::map_index(n, |i| {
+        let (x, y) = (i % w, i / w);
+        let m = raw[i];
+        if m <= 0.0 {
+            return 0.0;
         }
-    }
+        let (dx, dy) = (theta[i].cos(), theta[i].sin());
+        let a = sample_plane(&raw, (w, h), (x as f32 + dx, y as f32 + dy));
+        let b = sample_plane(&raw, (w, h), (x as f32 - dx, y as f32 - dy));
+        if m >= a && m > b { m } else { 0.0 }
+    });
     EdgeField { mag, gl }
 }
 
@@ -263,8 +282,11 @@ pub fn structural_contours(img: &RgbaImage, outlines: i32) -> Vec<f32> {
 /// more than the slider says, so that they lead), the fine details a third of it.
 pub fn combined_ink(img: &RgbaImage, outlines: i32) -> Vec<f32> {
     let strength = ink_strength(outlines);
-    let s = structural_contours(img, outlines);
-    let f = fine_detail_ink(img, outlines);
+    // (the two layers are independent: made at the same time)
+    let (s, f) = par::join(
+        || structural_contours(img, outlines),
+        || fine_detail_ink(img, outlines),
+    );
     let sk = (strength * 1.25).min(1.0);
     s.iter()
         .zip(&f)
@@ -290,28 +312,32 @@ pub fn ink_strength(outlines: i32) -> f32 {
 /// `1 - coverage * strength` (towards a black that keeps a trace of the colour) and the chroma a little less than
 /// that, so the line is a darker shade of the surface it runs over rather than a black stripe.
 pub fn darken_with_ink(colour: &mut RgbaImage, coverage: &[f32], strength: f32) {
-    let mut last: Option<([u8; 3], f32, [u8; 3])> = None;
-    for (i, px) in colour.pixels_mut().enumerate() {
-        let k = (coverage[i] * strength).clamp(0.0, 1.0);
-        if k <= 0.003 {
-            continue;
-        }
-        let rgb = [px[0], px[1], px[2]];
-        if let Some((from, kk, to)) = last {
-            if from == rgb && (kk - k).abs() < 0.004 {
-                px[0] = to[0];
-                px[1] = to[1];
-                px[2] = to[2];
-                continue;
+    let w = colour.width() as usize;
+    par::pixels_init(
+        colour,
+        || None::<([u8; 3], f32, [u8; 3])>,
+        |last, x, y, px| {
+            let k = (coverage[y as usize * w + x as usize] * strength).clamp(0.0, 1.0);
+            if k <= 0.003 {
+                return;
             }
-        }
-        let [l, a, b] = rgb_to_oklab(rgb[0], rgb[1], rgb[2]);
-        let dark = 1.0 - 0.97 * k;
-        let chroma_keep = 1.0 - 0.45 * k;
-        let out = oklab_to_rgb([l * dark, a * chroma_keep, b * chroma_keep]);
-        last = Some((rgb, k, out));
-        px[0] = out[0];
-        px[1] = out[1];
-        px[2] = out[2];
-    }
+            let rgb = [px[0], px[1], px[2]];
+            if let Some((from, kk, to)) = *last {
+                if from == rgb && (kk - k).abs() < 0.004 {
+                    px[0] = to[0];
+                    px[1] = to[1];
+                    px[2] = to[2];
+                    return;
+                }
+            }
+            let [l, a, b] = rgb_to_oklab(rgb[0], rgb[1], rgb[2]);
+            let dark = 1.0 - 0.97 * k;
+            let chroma_keep = 1.0 - 0.45 * k;
+            let out = oklab_to_rgb([l * dark, a * chroma_keep, b * chroma_keep]);
+            *last = Some((rgb, k, out));
+            px[0] = out[0];
+            px[1] = out[1];
+            px[2] = out[2];
+        },
+    );
 }

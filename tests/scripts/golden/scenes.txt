@@ -1,6 +1,6 @@
 batch batch 21a7a8f91587abee
 de_menu de_menu 4ac6138360cb6427
-dlg_about dlg_about 6a217c6ad9681150
+dlg_about dlg_about f2a94f9c2588b8fa
 dlg_autocrop dlg_autocrop 51c171f62d595a2e
 dlg_canvas dlg_canvas c8cec109385d9cd8
 dlg_colorcorr dlg_colorcorr 30ea845f2849ba37

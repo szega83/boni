@@ -100,7 +100,7 @@ impl App {
                 if self.ask_save(Pending::Command(Action::ClearDisplay)) {
                     return;
                 }
-                self.doc = None;
+                self.replace_document(None);
                 self.tex = None;
                 self.sel = None;
             }

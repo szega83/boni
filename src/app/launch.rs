@@ -31,6 +31,8 @@ pub(super) fn run() -> eframe::Result {
         Box::new(move |cc| {
             let mut app = App::new(cc, if scripted { None } else { screenshot }, start);
             app.script = script;
+            // a script run waits a fixed number of frames: the previews are made at once, unless asked otherwise
+            app.sync_render = scripted && std::env::var_os("BONI_ASYNC_FX").is_none();
             if let Some(theme) = theme {
                 app.s.theme = theme;
                 cc.egui_ctx.set_theme(crate::theme::preference(theme));

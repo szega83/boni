@@ -309,17 +309,14 @@ fn fill_nearest_seed(img: &RgbaImage, sites: &[Pt], colours: &[[u8; 3]], size: i
     let (w, h) = (img.width() as i32, img.height() as i32);
     let grid = SeedGrid::new(sites, w as f64, h as f64, size as f64);
     let mut out = img.clone();
-    for yd in 0..h {
-        for xd in 0..w {
-            let pixel = out.get_pixel_mut(xd as u32, (h - 1 - yd) as u32);
-            if pixel[3] != 255 {
-                continue;
-            }
-            let q = (xd as f64 + 0.5, yd as f64 + 0.5);
-            let [r, g, b] = colours[grid.nearest(sites, q)];
-            *pixel = Rgba([r, g, b, 255]);
+    crate::effects::par::pixels(&mut out, |x, y, pixel| {
+        if pixel[3] != 255 {
+            return;
         }
-    }
+        let q = (x as f64 + 0.5, (h - 1 - y as i32) as f64 + 0.5);
+        let [r, g, b] = colours[grid.nearest(sites, q)];
+        *pixel = Rgba([r, g, b, 255]);
+    });
     out
 }
 

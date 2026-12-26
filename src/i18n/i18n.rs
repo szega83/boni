@@ -127,10 +127,6 @@ fn language_dirs() -> Vec<PathBuf> {
     if let Some(d) = crate::settings::config_dir() {
         v.push(d.join("Languages"));
     }
-    // language files of the earlier name still work; Boni's own copies come first and win
-    if let Some(d) = crate::settings::legacy_config_dir() {
-        v.push(d.join("Languages"));
-    }
     v
 }
 

@@ -49,6 +49,13 @@ impl App {
         let ctx = ui.ctx().clone();
         let view = ui.available_rect_before_wrap();
         self.view_rect = view;
+        self.view_chrome = ctx.content_rect().size() - view.size();
+        if !self.fullscreen {
+            self.chrome = egui::vec2(
+                self.view_chrome.x.clamp(0.0, 400.0),
+                self.view_chrome.y.clamp(40.0, 300.0),
+            );
+        }
         let resp = ui.allocate_rect(view, egui::Sense::click_and_drag());
         let Some((iw, ih)) = self.image_size() else {
             self.zoom_shown = 100.0;

@@ -5,13 +5,20 @@ use super::*;
 
 // --- colour quantization in OKLab
 
+/// sRGB value (0 - 255) to linear light: read from a table of the 256 possible answers (made with the formula, so the
+/// values are the same) instead of a `powf` for every colour value of every pixel.
 pub(crate) fn srgb_to_linear(v: u8) -> f32 {
-    let c = v as f32 / 255.0;
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
+    static TABLE: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+    TABLE.get_or_init(|| {
+        std::array::from_fn(|i| {
+            let c = i as f32 / 255.0;
+            if c <= 0.04045 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    })[v as usize]
 }
 
 pub(crate) fn linear_to_srgb(c: f32) -> f32 {
@@ -89,24 +96,37 @@ pub fn soft_level(l: f32, levels: i32) -> f32 {
 /// look (`chroma_gain` raises the chroma a little for vibrancy); colours that leave the sRGB gamut lose chroma, not hue.
 pub fn quantize_lightness(img: &RgbaImage, levels: i32, chroma_gain: f32) -> RgbaImage {
     let mut out = img.clone();
-    // pictures have large flat areas: remember the last conversion
-    let mut last: Option<([u8; 3], [u8; 3])> = None;
-    for p in out.pixels_mut() {
-        let rgb = [p[0], p[1], p[2]];
-        if let Some((from, to)) = last {
-            if from == rgb {
-                p[0] = to[0];
-                p[1] = to[1];
-                p[2] = to[2];
-                continue;
+    // pictures have large flat areas: every worker remembers the last conversion it did
+    par::pixels_init(
+        &mut out,
+        || None::<([u8; 3], [u8; 3])>,
+        |last, _, _, p| {
+            let rgb = [p[0], p[1], p[2]];
+            if let Some((from, to)) = *last {
+                if from == rgb {
+                    p[0] = to[0];
+                    p[1] = to[1];
+                    p[2] = to[2];
+                    return;
+                }
             }
-        }
-        let [l, a, b] = rgb_to_oklab(rgb[0], rgb[1], rgb[2]);
-        let q = oklab_to_rgb([soft_level(l, levels), a * chroma_gain, b * chroma_gain]);
-        last = Some((rgb, q));
-        p[0] = q[0];
-        p[1] = q[1];
-        p[2] = q[2];
-    }
+            let [l, a, b] = rgb_to_oklab(rgb[0], rgb[1], rgb[2]);
+            let q = oklab_to_rgb([soft_level(l, levels), a * chroma_gain, b * chroma_gain]);
+            *last = Some((rgb, q));
+            p[0] = q[0];
+            p[1] = q[1];
+            p[2] = q[2];
+        },
+    );
     out
+}
+
+/// The OKLab planes (L, a, b) of a picture, made on all cores.
+pub(crate) fn oklab_planes(img: &RgbaImage) -> [Vec<f32>; 3] {
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let lab: Vec<[f32; 3]> = par::map_index(w * h, |i| {
+        let p = img.get_pixel((i % w) as u32, (i / w) as u32);
+        rgb_to_oklab(p[0], p[1], p[2])
+    });
+    [0, 1, 2].map(|c| lab.iter().map(|v| v[c]).collect())
 }

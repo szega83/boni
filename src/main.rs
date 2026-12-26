@@ -358,6 +358,19 @@ struct App {
     ppp: f32,
     desktop: egui::Vec2,
     view_rect: egui::Rect,
+    /// What surrounds the picture area (title bar, menu, toolbar, status bar, side bars), measured in the same frame as
+    /// `view_rect`. (The window size of the frame must not be mixed with the picture area of another frame: after a
+    /// resize that made the zoom jump for a moment.)
+    view_chrome: egui::Vec2,
+    /// The worker that makes the live preview of an effect (its answer: generation, picture), the settings that wait for
+    /// it, and the generation that is still wanted (see `imgmenu.rs`, `request_preview`).
+    render_job: Option<std::sync::mpsc::Receiver<(u64, Option<RgbaImage>)>>,
+    render_next: Option<Box<crate::imgmenu::ImgDlg>>,
+    render_gen: u64,
+    /// OK was pressed while the preview was still being made.
+    render_ok_pending: bool,
+    /// Make every preview in the frame that asks for it (tests and `--script` runs: the result must not depend on timing).
+    sync_render: bool,
     pan: egui::Vec2,
     sel: Option<(egui::Pos2, egui::Pos2)>,
     drag_start: Option<egui::Pos2>,
@@ -481,6 +494,12 @@ impl App {
             ppp: 1.0,
             desktop: egui::vec2(1600.0, 900.0),
             view_rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 500.0)),
+            view_chrome: egui::vec2(0.0, 134.0),
+            render_job: None,
+            render_next: None,
+            render_gen: 0,
+            render_ok_pending: false,
+            sync_render: cfg!(test),
             pan: egui::Vec2::ZERO,
             sel: None,
             drag_start: None,
@@ -608,6 +627,7 @@ impl App {
             _ => None,
         };
         if let Some(base) = base {
+            self.cancel_preview_job();
             self.finish_preview(base, false);
             self.dialog = Dialog::None;
         }
@@ -674,6 +694,13 @@ impl App {
         }
     }
 
+    /// Keep a preview tied to its picture when another action can follow in the same frame.
+    fn replace_document(&mut self, doc: Option<Doc>) {
+        self.sync_dialog_with_picture();
+        self.doc = doc;
+        self.sync_dialog_with_picture();
+    }
+
     /// Opens a file. Nothing changes (picture, folder list, position) unless the file could be decoded.
     fn try_open(&mut self, path: &Path) -> Result<(), String> {
         self.try_open_in(path, None)
@@ -721,7 +748,7 @@ impl App {
         let pages = frames
             .as_ref()
             .map_or_else(|| viewmenu::count_pages(&path), |f| f.len().max(1));
-        self.doc = Some(Doc::from_file(
+        self.replace_document(Some(Doc::from_file(
             img,
             path.clone(),
             bpp,
@@ -730,7 +757,7 @@ impl App {
             date,
             pages,
             version,
-        ));
+        )));
         let doc_id = self.doc.as_ref().map_or(0, |d| d.id);
         self.start_gif_animation(doc_id, frames);
         if !keep_list {
@@ -889,7 +916,7 @@ impl App {
     fn after_file_removed(&mut self, p: &Path) {
         self.files.retain(|f| f != p);
         if self.files.is_empty() {
-            self.doc = None;
+            self.replace_document(None);
             self.tex = None;
         } else {
             let i = self.index.min(self.files.len() - 1);
