@@ -33,6 +33,8 @@ impl App {
     /// One frame of the window (the tests call this without a window).
     pub(crate) fn frame(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        #[cfg(target_os = "windows")]
+        winframe::tick();
         self.begin_frame(&ctx);
         self.poll_preview(&ctx);
         self.animation_tick(&ctx);

@@ -25,14 +25,13 @@ jobs:
             package: windows-x64
             extension: zip
             target: x86_64-pc-windows-msvc
+          # one universal macOS build (Apple Silicon + Intel in one binary): built on the Apple Silicon runner, the Intel half
+          # is cross-compiled there and the two are joined with lipo by scripts/package.py
           - runner: macos-15
-            package: macos-arm64
+            package: macos-universal
             extension: zip
             target: aarch64-apple-darwin
-          - runner: macos-15-intel
-            package: macos-x64
-            extension: zip
-            target: x86_64-apple-darwin
+            extra_target: x86_64-apple-darwin
     defaults:
       run:
         shell: bash
@@ -51,11 +50,17 @@ jobs:
           rustup toolchain install 1.96.0 --profile minimal
           rustup override set 1.96.0
           rustc -vV | grep -Fx "host: $RUST_TARGET"
+      - name: Add the Intel target (macOS universal build)
+        if: matrix.extra_target
+        run: rustup target add "${{ matrix.extra_target }}"
       - name: Verify release tag
         if: github.ref_type == 'tag'
         run: python scripts/package.py check-tag "$GITHUB_REF_NAME"
       - run: cargo test --release --locked
       - run: cargo build --release --locked
+      - name: Build the Intel half (macOS universal build)
+        if: matrix.extra_target
+        run: cargo build --release --locked --target "${{ matrix.extra_target }}"
       - name: Package release
         if: github.ref_type == 'tag'
         run: python scripts/package.py "$PACKAGE"
@@ -63,7 +68,7 @@ jobs:
         if: github.ref_type == 'tag'
         with:
           name: Boni-${{ matrix.package }}
-          path: dist/Boni-${{ matrix.package }}.${{ matrix.extension }}
+          path: dist/Boni-*-${{ matrix.package }}.${{ matrix.extension }}
           if-no-files-found: error
           compression-level: 0
 
@@ -88,11 +93,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
+          version="${GITHUB_REF_NAME#v}"
           assets=(
-            Boni-linux-x64.tar.gz
-            Boni-macos-arm64.zip
-            Boni-macos-x64.zip
-            Boni-windows-x64.zip
+            "Boni-$version-linux-x64.tar.gz"
+            "Boni-$version-macos-universal.zip"
+            "Boni-$version-windows-x64.zip"
           )
           sha256sum "${assets[@]}" > SHA256SUMS
           sha256sum --check SHA256SUMS

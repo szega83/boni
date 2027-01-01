@@ -22,9 +22,9 @@ I’ve used IrfanView for over 20 years. I missed it on Linux, so I built Boni t
 
 | Platform | Download and open |
 | --- | --- |
-| Windows x64 | Extract `Boni-windows-x64.zip` and double-click `Boni.exe`. |
-| Linux x64 | Extract `Boni-linux-x64.tar.gz` and run `./boni`. To add Boni to your application menu for your user account, run `./install-linux.sh` from the extracted directory. The build targets Ubuntu 22.04 x64 with an X11 or Wayland desktop. |
-| macOS | Extract `Boni-macos-arm64.zip` for Apple Silicon or `Boni-macos-x64.zip` for Intel. Move `Boni.app` to Applications and open it. These downloads are distributed without Apple notarization. See [Apple’s first-launch instructions](https://support.apple.com/en-us/102445) if macOS blocks the app. |
+| Windows x64 | Extract `Boni-<version>-windows-x64.zip` and double-click `Boni.exe`. |
+| Linux x64 | Extract `Boni-<version>-linux-x64.tar.gz` and run `./boni`. To add Boni to your application menu for your user account, run `./install-linux.sh` from the extracted directory. The build targets Ubuntu 22.04 x64 with an X11 or Wayland desktop. |
+| macOS | Extract `Boni-<version>-macos-universal.zip` (one download for Apple Silicon and Intel Macs). Move `Boni.app` to Applications and open it. These downloads are distributed without Apple notarization. See [Apple’s first-launch instructions](https://support.apple.com/en-us/102445) if macOS blocks the app. |
 
 Each release includes `SHA256SUMS` to verify the downloads.
 

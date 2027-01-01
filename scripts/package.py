@@ -20,6 +20,18 @@ def rust_build():
     return version, Path(project["target_directory"]) / "release"
 
 
+def universal_binary(output, work):
+    """One macOS binary for Apple Silicon and Intel: the native release build and the x86_64 one joined with lipo."""
+    arm64 = output / "boni"
+    x86_64 = output.parent / "x86_64-apple-darwin" / "release" / "boni"
+    joined = work / "boni"
+    subprocess.run(["lipo", "-create", "-output", joined, arm64, x86_64], check=True)
+    archs = subprocess.check_output(["lipo", "-archs", joined], text=True).split()
+    if sorted(archs) != ["arm64", "x86_64"]:
+        raise SystemExit(f"the universal binary has {archs}, expected arm64 and x86_64")
+    return joined
+
+
 def mac_bundle(staging, binary, version):
     app = staging / "Boni.app"
     contents = app / "Contents"
@@ -53,7 +65,9 @@ def package(platform):
     binary = output / ("boni.exe" if platform == "windows-x64" else "boni")
     dist = Path("dist").resolve()
     dist.mkdir(exist_ok=True)
-    archive = dist / f"Boni-{platform}"
+    # the version comes before the platform: Boni-0.3.0-windows-x64.zip
+    name = f"Boni-{version}-{platform}"
+    archive = dist / name
     with tempfile.TemporaryDirectory() as temp:
         staging = Path(temp)
         for notice in ("LICENSE", "THIRD-PARTY-NOTICES.html", "FONT-NOTICES.txt"):
@@ -68,12 +82,13 @@ def package(platform):
             shutil.copy2("assets/boni.desktop", staging)
             shutil.copytree("assets/icons", staging / "icons")
             with tarfile.open(f"{archive}.tar.gz", "w:gz") as tar:
-                tar.add(staging, arcname="Boni-linux-x64")
+                tar.add(staging, arcname=name)
         elif platform == "windows-x64":
             shutil.copy2(binary, staging / "Boni.exe")
             shutil.make_archive(str(archive), "zip", staging)
         else:
-            mac_bundle(staging, binary, version)
+            with tempfile.TemporaryDirectory() as work:
+                mac_bundle(staging, universal_binary(output, Path(work)), version)
             subprocess.run(
                 ["ditto", "-c", "-k", "--sequesterRsrc", staging, f"{archive}.zip"],
                 check=True,
@@ -84,11 +99,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "action",
-        choices=["check-tag", "linux-x64", "windows-x64", "macos-arm64", "macos-x64"],
+        choices=["check-tag", "version", "linux-x64", "windows-x64", "macos-universal"],
     )
     parser.add_argument("tag", nargs="?")
     args = parser.parse_args()
-    if args.action == "check-tag":
+    if args.action == "version":
+        print(rust_build()[0])
+    elif args.action == "check-tag":
         version, _ = rust_build()
         expected = f"v{version}"
         if args.tag != expected:

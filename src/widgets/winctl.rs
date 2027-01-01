@@ -66,6 +66,33 @@ fn control_button(ui: &mut egui::Ui, glyph: Glyph, tip: &str, size: egui::Vec2) 
     resp.on_hover_text(tip).clicked()
 }
 
+/// What the empty part of the title bar (and the texts in it) do: drag the window, double-click maximises.
+fn caption_drag(ctx: &egui::Context, resp: &egui::Response, maximized: bool) {
+    if resp.drag_started_by(egui::PointerButton::Primary) {
+        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+    if resp.double_clicked() {
+        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+    }
+}
+
+/// A text of the title bar: not selectable (it would take the mouse and stop the window from being dragged by it), and a
+/// handle like the rest of the bar. A long text is cut with "..." so that the window buttons always stay in view.
+fn caption_text(ui: &mut egui::Ui, text: egui::RichText, max_width: f32, maximized: bool) {
+    let ctx = ui.ctx().clone();
+    let label = egui::Label::new(text)
+        .selectable(false)
+        .truncate()
+        .sense(egui::Sense::click_and_drag());
+    let resp = ui
+        .scope(|ui| {
+            ui.set_max_width(max_width.max(24.0));
+            ui.add(label)
+        })
+        .inner;
+    caption_drag(&ctx, &resp, maximized);
+}
+
 impl App {
     /// True while the window has no system title bar and so needs the buttons of its own.
     pub(crate) fn own_caption(&self) -> bool {
@@ -100,12 +127,7 @@ impl App {
             }
             let size = egui::vec2(ui.available_width().max(0.0), size.y);
             let (_, resp) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-            if resp.drag_started_by(egui::PointerButton::Primary) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-            }
-            if resp.double_clicked() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
-            }
+            caption_drag(&ctx, &resp, maximized);
         });
     }
 
@@ -184,21 +206,32 @@ impl App {
                     }),
             )
             .show(ui, |ui| {
+                let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.set_height(32.0);
+                    // room kept for the three window buttons and a little bar to grab
+                    let buttons = 3.0 * 44.0 + 2.0 * 2.0 + 24.0;
                     crate::icons::logo(ui, 14.0);
-                    ui.label(
+                    caption_text(
+                        ui,
                         egui::RichText::new(crate::i18n::tr("Boni"))
                             .strong()
                             .size(15.0),
+                        ui.available_width() - buttons,
+                        maximized,
                     );
                     if !name.is_empty() {
                         let (r, _) =
                             ui.allocate_exact_size(egui::vec2(1.0, 18.0), egui::Sense::hover());
                         ui.painter().rect_filled(r, 0.0, crate::theme::pal().sep);
                         ui.add_space(6.0);
-                        ui.label(egui::RichText::new(name).size(15.0));
+                        caption_text(
+                            ui,
+                            egui::RichText::new(name).size(15.0),
+                            ui.available_width() - buttons,
+                            maximized,
+                        );
                     }
                     self.window_controls(ui, true);
                 });

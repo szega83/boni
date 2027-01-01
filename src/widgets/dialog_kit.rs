@@ -659,8 +659,8 @@ pub fn button_with_glyph(
     resp
 }
 
-/// A button without a frame for supporting actions (Reset, Copy path, Don't save): normal text colour so that it does not look
-/// disabled, a soft background when the pointer is over it, a darker one while pressed, and a ring when it has the keyboard focus.
+/// A button for supporting actions (Reset, Copy path, Don't save): no fill, only a faint semi-transparent outline that gives it the
+/// shape of a button; normal text colour so that it does not look disabled, a soft background when the pointer is over it, a darker one while pressed, and a ring when it has the keyboard focus.
 fn tertiary_button(ui: &mut Ui, text: &str, enabled: bool) -> egui::Response {
     let p = pal();
     let label = crate::i18n::tr(text);
@@ -701,6 +701,13 @@ fn tertiary_button(ui: &mut Ui, text: &str, enabled: bool) -> egui::Response {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
     }
+    // a faint outline, just enough to give it the shape of a button (lighter still when it is disabled)
+    ui.painter().rect_stroke(
+        rect,
+        radius(CONTROL_RADIUS),
+        Stroke::new(1.0, p.ink.gamma_multiply(if enabled { 0.28 } else { 0.14 })),
+        egui::StrokeKind::Inside,
+    );
     ui.painter().galley(
         pos2(rect.left() + 10.0, rect.center().y - galley.size().y / 2.0),
         galley,

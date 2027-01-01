@@ -26,9 +26,9 @@ Run the native window smoke test from a graphical session with `cargo test --rel
 
 ## Release a draft
 
-CI builds and tests Ubuntu 22.04 x64, Windows Server 2025 x64, and macOS 15 on Apple Silicon and Intel. Update the version in `Cargo.toml` and `Cargo.lock` together. Push the matching tag after the corresponding `main` commit passes CI. For the first release, the tag is `v0.2.0`.
+CI builds and tests Ubuntu 22.04 x64, Windows Server 2025 x64, and macOS 15 on Apple Silicon (the macOS release is one universal build: the Intel half is cross-compiled there and joined to the Apple Silicon one with `lipo`). Release files are named `Boni-<version>-<platform>`, for example `Boni-0.3.0-windows-x64.zip`. Update the version in `Cargo.toml` and `Cargo.lock` together. Push the matching tag after the corresponding `main` commit passes CI. For the first release, the tag is `v0.2.0`.
 
-The tag workflow uploads four archives and `SHA256SUMS` to a draft. GitHub generates the source archives from the tagged commit. Download the draft assets and verify the checksums. On each target, follow the README, open an image in Boni, and save an edit. On Linux also start Boni from its installed menu entry. Review the draft, assets, and installation instructions before publishing.
+The tag workflow uploads three platform archives and `SHA256SUMS` to a draft. GitHub generates the source archives from the tagged commit. Download the draft assets and verify the checksums. On each target, follow the README, open an image in Boni, and save an edit. On Linux also start Boni from its installed menu entry. Review the draft, assets, and installation instructions before publishing.
 
 When dependencies change, update the release notices from the new lockfile:
 

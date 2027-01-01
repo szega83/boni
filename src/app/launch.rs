@@ -29,6 +29,8 @@ pub(super) fn run() -> eframe::Result {
         "Boni",
         options,
         Box::new(move |cc| {
+            #[cfg(target_os = "windows")]
+            winframe::init(cc);
             let mut app = App::new(cc, if scripted { None } else { screenshot }, start);
             app.script = script;
             // a script run waits a fixed number of frames: the previews are made at once, unless asked otherwise

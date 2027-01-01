@@ -88,6 +88,8 @@ mod ui;
 mod viewmenu;
 #[path = "widgets/winctl.rs"]
 mod winctl;
+#[path = "platform/winframe.rs"]
+mod winframe;
 
 #[path = "app/file_list.rs"]
 mod file_list;
